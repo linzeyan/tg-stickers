@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="zh-Hant-TW">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Telegram 貼圖製作：圖片、GIF、影片一次做好</title>
+    <meta
+      name="description"
+      content="一次放很多張圖片、GIF 或影片，裁好大小，轉成 Telegram 貼圖。檔案只在你的裝置上處理，不會上傳。"
+    />
+    <meta name="theme-color" content="#d5e4ea" />
+    <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/src/style.css" />
+    <script type="module" src="/src/main.ts"></script>
+  </head>
+  <body>
+    <header>
+      <h1><span>把圖片和影片做成</span> <span>Telegram 貼圖</span></h1>
+      <p>
+        <span>一次可以放很多個檔案。</span
+        ><span id="privacy">全部在你的裝置上處理，不會上傳。</span>
+      </p>
+    </header>
+
+    <main>
+      <label id="drop" class="drop">
+        <input id="files" type="file" accept="image/*,video/*" multiple />
+        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+        <span class="drop-title">選擇檔案</span>
+        <span class="drop-hint"
+          ><span>也可以拖進來或貼上。</span><span>圖片會做成靜態貼圖，</span
+          ><span>GIF 和影片會做成動態貼圖。</span></span
+        >
+      </label>
+
+      <fieldset id="work" hidden>
+        <legend class="visually-hidden">這批貼圖</legend>
+        <div class="tools">
+          <span id="crop-all">全部裁成</span>
+          <div class="tool-group" role="group" aria-labelledby="crop-all">
+            <button type="button" data-crop="full">完整畫面</button>
+            <button type="button" data-crop="square">正方形</button>
+            <button type="button" data-crop="content">去掉透明邊</button>
+          </div>
+          <button type="button" id="clear" class="quiet">全部清掉</button>
+        </div>
+        <ul id="sheet" class="sheet"></ul>
+      </fieldset>
+
+      <p id="bot-hint" class="bot-hint" hidden>
+        在 Telegram 打開
+        <a id="bot-link" target="_blank" rel="noopener">@tsk_skbot</a
+        >，做好就能直接放進貼圖包，不用下載。
+      </p>
+
+      <details id="guide" class="guide">
+        <summary>怎麼放進 Telegram</summary>
+        <ol>
+          <li>
+            打開
+            <a href="https://t.me/stickers" target="_blank" rel="noopener">@Stickers</a>。靜態貼圖傳
+            <code>/newpack</code>，動態貼圖傳 <code>/newvideo</code>，再幫貼圖包取名字。
+          </li>
+          <li>
+            把貼圖一張一張用「檔案」傳過去，每張回一個代表它的 emoji。下載的是 ZIP 時要先解壓縮。
+          </li>
+          <li>傳 <code>/publish</code>，取一個網址用的英文名稱，就能分享了。</li>
+        </ol>
+      </details>
+    </main>
+
+    <div id="bar" class="bar" hidden>
+      <p id="status" role="status"></p>
+      <button type="button" id="stop" class="secondary" hidden>停止</button>
+      <button type="button" id="download" class="secondary" hidden></button>
+      <button type="button" id="make" class="primary"></button>
+    </div>
+
+    <dialog id="editor" class="editor" aria-labelledby="editor-name">
+      <header>
+        <h2 id="editor-name"></h2>
+        <button type="button" id="editor-close" class="icon-button" aria-label="關閉">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </header>
+      <div class="editor-body">
+        <div class="stage">
+          <div id="stage" class="stage-image">
+            <canvas id="stage-canvas"></canvas>
+            <div
+              id="frame"
+              class="frame"
+              autofocus
+              tabindex="0"
+              role="group"
+              aria-label="裁切範圍。方向鍵移動，Shift 加方向鍵改大小。"
+            >
+              <i data-handle="n"></i><i data-handle="s"></i><i data-handle="w"></i
+              ><i data-handle="e"></i> <i data-handle="nw"></i><i data-handle="ne"></i
+              ><i data-handle="sw"></i><i data-handle="se"></i>
+            </div>
+          </div>
+        </div>
+        <div class="controls">
+          <fieldset class="segmented">
+            <legend>比例</legend>
+            <label><input type="radio" name="ratio" value="free" /><span>自由</span></label>
+            <label><input type="radio" name="ratio" value="square" /><span>正方形</span></label>
+            <label><input type="radio" name="ratio" value="original" /><span>原比例</span></label>
+          </fieldset>
+          <div class="size">
+            <label>寬 <input id="crop-width" type="number" inputmode="numeric" min="1" /></label>
+            <label>高 <input id="crop-height" type="number" inputmode="numeric" min="1" /></label>
+            <p>貼圖大小 <output id="output-size"></output></p>
+          </div>
+          <div id="clip" class="clip">
+            <label
+              >從第 <output id="start-value"></output> 秒開始<input
+                id="start"
+                type="range"
+                min="0"
+                step="0.1"
+            /></label>
+            <label
+              >長度 <output id="length-value"></output> 秒<input
+                id="length"
+                type="range"
+                min="0.2"
+                step="0.1"
+            /></label>
+          </div>
+          <div class="chat" aria-hidden="true">
+            <span class="bubble">在聊天室裡的樣子</span>
+            <canvas id="preview" width="320" height="320"></canvas>
+          </div>
+          <button type="button" id="apply-all" class="secondary">套用這個裁切到全部</button>
+        </div>
+      </div>
+      <footer>
+        <button type="button" id="previous" class="secondary">上一張</button>
+        <span id="position"></span>
+        <button type="button" id="next" class="secondary">下一張</button>
+        <button type="button" id="finish" class="primary">完成</button>
+      </footer>
+    </dialog>
+    <dialog id="pack" class="editor pack" aria-labelledby="pack-heading">
+      <header>
+        <h2 id="pack-heading">放進貼圖包</h2>
+        <button type="button" id="pack-close" class="icon-button" aria-label="關閉">
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        </button>
+      </header>
+      <form id="pack-form" class="pack-body">
+        <fieldset id="pack-fields">
+          <label id="pack-target-row" class="field" hidden>
+            放到哪裡
+            <select id="pack-target"></select>
+          </label>
+          <label id="pack-title-row" class="field">
+            貼圖包名稱
+            <input id="pack-title" maxlength="64" autocomplete="off" />
+          </label>
+          <h3 id="pack-emoji-heading">每張配一個 emoji</h3>
+          <p>
+            點 emoji 會配給框起來的那張，再跳到下一張。聊天時打這個 emoji，Telegram
+            就會建議這張貼圖。
+          </p>
+          <div
+            id="pack-stickers"
+            class="pack-stickers"
+            role="group"
+            aria-labelledby="pack-emoji-heading"
+          ></div>
+          <div id="pack-palette" class="palette" role="group" aria-label="常用 emoji"></div>
+          <div class="pack-tools">
+            <label>其他 <input id="pack-emoji" autocomplete="off" size="4" /></label>
+            <button type="button" id="pack-same" class="secondary">全部用同一個</button>
+          </div>
+        </fieldset>
+      </form>
+      <footer>
+        <p id="pack-status" role="status"></p>
+        <button type="submit" id="pack-submit" form="pack-form" class="primary"></button>
+        <button type="button" id="pack-open" class="primary" hidden>在 Telegram 打開</button>
+      </footer>
+    </dialog>
+  </body>
+</html>

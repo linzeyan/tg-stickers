@@ -1,0 +1,16 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "tg-stickers",
+  "main": "worker/index.ts",
+  "compatibility_date": "2026-08-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "vars": {
+    "BOT_USERNAME": "tsk_skbot",
+    "ALLOWED_ORIGIN": "https://linzeyan.github.io",
+    "TELEGRAM_API": "https://api.telegram.org",
+  },
+  "ratelimits": [
+    { "name": "LIMITER", "namespace_id": "4101", "simple": { "limit": 300, "period": 60 } },
+  ],
+}
