@@ -1,7 +1,7 @@
 import { createCanvas, drawCrop } from "./canvas";
 import { contentBounds, fullRect, rescale, type Rect, type Size } from "./geometry";
 import { MAX_SECONDS } from "./limits";
-import { openSource, UserError } from "./source";
+import { loadPart, openSource, UserError } from "./source";
 
 export type Status = "loading" | "ready" | "working" | "done" | "failed";
 export type RatioMode = "free" | "square" | "original";
@@ -140,14 +140,14 @@ export async function convert(item: Item): Promise<void> {
     const source = await openSource(item.file);
     try {
       if (item.animated) {
-        const { encodeVideo } = await import("./encode-video");
+        const { encodeVideo } = await loadPart(import("./encode-video"));
         const { blob, fps, softened } = await encodeVideo(source, item);
         item.result = {
           blob,
           note: softened ? `為了壓到 256 KB，降到每秒 ${fps} 格並稍微柔化` : "",
         };
       } else {
-        const { encodeStatic } = await import("./encode-static");
+        const { encodeStatic } = await loadPart(import("./encode-static"));
         for await (const frame of source.frames([0]))
           item.result = { blob: await encodeStatic(frame, item.crop), note: "" };
       }

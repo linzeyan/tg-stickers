@@ -76,6 +76,34 @@ test("a later batch can go into the same pack, and a failure can be retried", as
   expect(packs[0]!.stickers).toHaveLength(3);
 });
 
+test("fb20261223a: the pack button waits for Telegram instead of downloading", async ({ page }) => {
+  let connect = () => {};
+  const held = new Promise<void>((resolve) => (connect = resolve));
+  await page.route("https://telegram.org/js/telegram-web-app.js*", async (route) => {
+    await held;
+    await route.fulfill({ contentType: "text/javascript", body: FAKE_SDK });
+  });
+  await page.goto(`/#tgWebAppData=${encodeURIComponent(initDataFor(1))}`, {
+    waitUntil: "domcontentloaded",
+  });
+  await page.setInputFiles("#files", "e2e/fixtures/badge.png");
+  await page.getByRole("button", { name: "製作 1 張貼圖" }).click();
+  const put = page.getByRole("button", { name: "放進貼圖包（1 張）" });
+  await expect(put).toBeDisabled();
+  await expect(page.locator("#status")).toHaveText("正在連接 Telegram");
+  connect();
+  await put.click();
+  await expect(page.getByLabel("貼圖包名稱")).toBeVisible();
+});
+
+test("says so when Telegram cannot be reached", async ({ page }) => {
+  await page.route("https://telegram.org/js/telegram-web-app.js*", (route) => route.abort());
+  await page.goto(`/#tgWebAppData=${encodeURIComponent(initDataFor(1))}`);
+  await page.setInputFiles("#files", "e2e/fixtures/badge.png");
+  await page.getByRole("button", { name: "製作 1 張貼圖" }).click();
+  await expect(page.locator("#status")).toHaveText("連不上 Telegram。關掉後從聊天室重新打開。");
+});
+
 test("the ordinary web page never loads Telegram's script", async ({ page }) => {
   const requests: string[] = [];
   page.on("request", (request) => requests.push(request.url()));

@@ -1,7 +1,7 @@
 import { drawCrop } from "./canvas";
 import { outputSize, type Rect } from "./geometry";
 import { MAX_STATIC_BYTES } from "./limits";
-import { UserError } from "./source";
+import { loadPart, UserError } from "./source";
 
 const QUALITY = 92;
 
@@ -10,7 +10,7 @@ async function encodeWebp(canvas: HTMLCanvasElement, context: CanvasRenderingCon
     canvas.toBlob(resolve, "image/webp", QUALITY / 100),
   );
   if (native?.type === "image/webp") return native;
-  const { default: encode } = await import("@jsquash/webp/encode");
+  const { default: encode } = await loadPart(import("@jsquash/webp/encode"));
   const pixels = context.getImageData(0, 0, canvas.width, canvas.height);
   return new Blob([await encode(pixels, { quality: QUALITY })], { type: "image/webp" });
 }

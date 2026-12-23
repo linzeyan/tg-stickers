@@ -2,7 +2,16 @@ import { download } from "./download";
 import { createEditor } from "./editor";
 import { centeredRatio, fullRect, rescale } from "./geometry";
 import { API_URL, BOT_URL, inTelegram, loadTelegram } from "./telegram";
-import { contentCrop, convert, createItem, drawThumb, loadItem, setCrop, type Item } from "./item";
+import {
+  contentCrop,
+  convert,
+  createItem,
+  drawThumb,
+  loadItem,
+  messageOf,
+  setCrop,
+  type Item,
+} from "./item";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -24,6 +33,7 @@ let working = false;
 let stopping = false;
 let message = "";
 let openPack: ((done: Item[]) => Promise<void>) | null = null;
+let connection = inTelegram ? "正在連接 Telegram" : "";
 
 const editable = () => items.filter((item) => item.poster);
 const pending = () => items.filter((item) => item.status === "ready");
@@ -87,7 +97,8 @@ function render() {
   make.disabled = todo === 0 || busy;
   make.textContent = `製作 ${todo} 張貼圖`;
   downloadButton.hidden = working || done === 0;
-  downloadButton.textContent = openPack ? `放進貼圖包（${done} 張）` : `下載 ${done} 張`;
+  downloadButton.disabled = connection !== "";
+  downloadButton.textContent = inTelegram ? `放進貼圖包（${done} 張）` : `下載 ${done} 張`;
   downloadButton.className = todo === 0 ? "primary" : "secondary";
   stop.hidden = !working;
   stop.disabled = stopping;
@@ -95,6 +106,7 @@ function render() {
   const failed = items.filter((item) => item.status === "failed").length;
   status.textContent =
     message ||
+    (todo === 0 && done > 0 && connection) ||
     (busy
       ? "正在讀取檔案"
       : [`共 ${items.length} 個檔案`, failed && `${failed} 個做不出來`].filter(Boolean).join("，"));
@@ -191,7 +203,10 @@ stop.addEventListener("click", () => {
 
 downloadButton.addEventListener("click", () => {
   if (openPack) return void openPack(finished());
-  void download(items);
+  download(items).catch((error) => {
+    message = messageOf(error);
+    render();
+  });
   $<HTMLDetailsElement>("guide").open = true;
 });
 
@@ -226,9 +241,17 @@ $("bot-hint").hidden = API_URL === "" || inTelegram;
 $<HTMLAnchorElement>("bot-link").href = BOT_URL;
 
 if (inTelegram) {
-  const { createPackDialog } = await import("./pack-dialog");
-  openPack = createPackDialog(await loadTelegram()).open;
   $("guide").hidden = true;
   $("privacy").textContent = "在你的裝置上製作，放進貼圖包時才傳給 Telegram。";
+  try {
+    const [app, { createPackDialog }] = await Promise.all([
+      loadTelegram(),
+      import("./pack-dialog"),
+    ]);
+    openPack = createPackDialog(app).open;
+    connection = "";
+  } catch {
+    connection = "連不上 Telegram。關掉後從聊天室重新打開。";
+  }
   render();
 }

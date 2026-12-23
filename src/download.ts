@@ -1,4 +1,5 @@
 import type { Item } from "./item";
+import { loadPart } from "./source";
 
 const extension = (blob: Blob) => blob.type.split("/")[1]!;
 const stem = (name: string) => name.replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]/g, "_");
@@ -17,7 +18,7 @@ export async function download(items: Item[]): Promise<void> {
     const { file, result } = done[0]!;
     return save(result!.blob, `${stem(file.name)}.${extension(result!.blob)}`);
   }
-  const { zipSync } = await import("fflate");
+  const { zipSync } = await loadPart(import("fflate"));
   const entries: Record<string, Uint8Array> = {};
   for (const [index, { file, result }] of done.entries()) {
     const number = String(index + 1).padStart(String(done.length).length, "0");

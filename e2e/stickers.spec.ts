@@ -152,3 +152,10 @@ test("a broken file says so and does not hold up the rest", async ({ page }) => 
   await expect(page.getByText("這個影片檔案打不開。")).toBeVisible();
   await makeAll(page, 1);
 });
+
+test("fb20261223b: a lost connection is not blamed on the file", async ({ page }) => {
+  await page.route(/encode-video/, (route) => route.abort());
+  await addFiles(page, "ball.gif");
+  await page.getByRole("button", { name: "製作 1 張貼圖" }).click();
+  await expect(page.locator(".state")).toHaveText("網頁沒有載入完。檢查網路，重新整理後再試一次。");
+});

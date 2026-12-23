@@ -10,6 +10,11 @@ export interface Source extends Size {
 
 export class UserError extends Error {}
 
+export const loadPart = <T>(part: Promise<T>): Promise<T> =>
+  part.catch(() => {
+    throw new UserError("網頁沒有載入完。檢查網路，重新整理後再試一次。");
+  });
+
 async function openImage(file: File): Promise<Source> {
   const bitmap = await createImageBitmap(file).catch(() => {
     throw new UserError("瀏覽器打不開這種圖片，請先轉成 PNG 或 JPG。");
@@ -29,14 +34,14 @@ async function openImage(file: File): Promise<Source> {
 
 export async function openSource(file: File): Promise<Source> {
   if (file.type === "image/gif") {
-    const { openGif } = await import("./source-gif");
+    const { openGif } = await loadPart(import("./source-gif"));
     const gif = openGif(await file.arrayBuffer());
     return gif.animated ? gif : openImage(file);
   }
   if (file.type.startsWith("video/")) {
     if (!("VideoEncoder" in globalThis))
       throw new UserError("這個瀏覽器不能處理影片，請更新瀏覽器再試。");
-    const { openVideo } = await import("./source-video");
+    const { openVideo } = await loadPart(import("./source-video"));
     return openVideo(file);
   }
   if (file.type.startsWith("image/")) return openImage(file);
