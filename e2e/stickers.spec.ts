@@ -120,6 +120,14 @@ test("dragging a corner resizes the crop, and finished stickers are made again",
   for (const name of Object.keys(before)) expect(after[name]).not.toEqual(before[name]);
 });
 
+test("fb20261226b: the clear button is not covered by the ZIP field beside it", async ({
+  page,
+}) => {
+  await addFiles(page, "badge.png");
+  await page.getByRole("button", { name: "全部清掉" }).click({ timeout: 5000 });
+  await expect(page.locator("#sheet li")).toHaveCount(0);
+});
+
 test("removing transparent edges only touches images that have them", async ({ page }) => {
   await addFiles(page, "badge.png", "photo.jpg");
   await page.getByRole("button", { name: "去透明邊" }).click();

@@ -31,7 +31,8 @@ const THUMB = 320;
 const PACK_TITLE = "我的貼圖";
 let items: Item[] = [];
 let tiles = new Map<number, HTMLElement>();
-let loading = Promise.resolve();
+const pictures = new WeakMap<HTMLElement, Pick<Item, "poster" | "crop">>();
+const lanes = [Promise.resolve(), Promise.resolve()];
 let opening = 0;
 let pumping = false;
 let message = "";
@@ -41,6 +42,12 @@ let connection = inTelegram ? "正在連接 Telegram" : "";
 
 const editable = () => items.filter((item) => item.poster);
 const usable = () => items.filter((item) => item.status !== "failed" && !item.pack);
+
+function discard(item: Item) {
+  item.making?.abort();
+  if (item.poster) item.poster.width = 0;
+  tiles.get(item.id)!.querySelector("canvas")!.width = 0;
+}
 
 function createTile(item: Item): HTMLElement {
   const tile = document.createElement("li");
@@ -57,7 +64,7 @@ function createTile(item: Item): HTMLElement {
   tile.querySelector(".remove")!.setAttribute("aria-label", `移除 ${item.file.name}`);
   tile.querySelector(".sticker")!.addEventListener("click", () => editor.open(item));
   tile.querySelector(".remove")!.addEventListener("click", () => {
-    item.making?.abort();
+    discard(item);
     items = items.filter((other) => other !== item);
     tiles.delete(item.id);
     tile.remove();
@@ -84,6 +91,9 @@ function paint(item: Item) {
   tile.classList.toggle("packed", item.pack !== "");
   tile.querySelector(".state")!.textContent = describe(item);
   tile.querySelector<HTMLButtonElement>(".sticker")!.disabled = !item.poster;
+  const shown = pictures.get(tile);
+  if (shown?.poster === item.poster && shown.crop === item.crop) return;
+  pictures.set(tile, { poster: item.poster, crop: item.crop });
   drawThumb(item, tile.querySelector("canvas")!, THUMB);
 }
 
@@ -103,26 +113,23 @@ function render() {
   $("zip-title").textContent = any ? "ZIP" : "上傳 ZIP";
   const wanted = usable();
   const ready = wanted.filter((item) => item.result).length;
-  const reading = opening > 0 || items.some((item) => item.status === "loading");
   const making = ready < wanted.length;
   const packed = items.filter((item) => item.pack).length;
   action.hidden = wanted.length === 0 && packed === 0;
-  action.disabled = reading || making || connection !== "";
+  action.disabled = opening > 0 || making || connection !== "";
   action.textContent = actionText(wanted.length);
   const failed = items.filter((item) => item.status === "failed").length;
   status.textContent = opening
     ? "正在打開檔案"
-    : reading
-      ? "正在讀取檔案"
-      : making
-        ? `正在製作第 ${ready + 1} 張，共 ${wanted.length} 張`
-        : message ||
-          (any && connection) ||
-          (packed && !wanted.length
-            ? "都放進貼圖包了。"
-            : [failed && `${failed} 個做不出來。`, ready && "做好了。點圖片可以裁切。"]
-                .filter(Boolean)
-                .join(""));
+    : making
+      ? `正在製作第 ${ready + 1} 張，共 ${wanted.length} 張`
+      : message ||
+        (any && connection) ||
+        (packed && !wanted.length
+          ? "都放進貼圖包了。"
+          : [failed && `${failed} 個做不出來。`, ready && "做好了。點圖片可以裁切。"]
+              .filter(Boolean)
+              .join(""));
 }
 
 async function pump() {
@@ -154,9 +161,10 @@ function addItem(file: File): Item {
   tiles.set(item.id, tile);
   sheet.append(tile);
   paint(item);
-  loading = loading.then(async () => {
+  const lane = item.id % lanes.length;
+  lanes[lane] = lanes[lane]!.then(async () => {
     if (!tiles.has(item.id)) return;
-    await loadItem(item);
+    await loadItem(item, !editor.isOpen());
     paint(item);
     render();
     void pump();
@@ -206,7 +214,7 @@ async function add(list: Iterable<File>) {
 }
 
 function clear() {
-  for (const item of items) item.making?.abort();
+  items.forEach(discard);
   items = [];
   tiles = new Map();
   sheet.replaceChildren();

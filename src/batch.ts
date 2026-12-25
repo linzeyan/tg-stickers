@@ -49,30 +49,26 @@ function decode(bytes: Uint8Array): string | null {
   return null;
 }
 
+const textOf = async (file: Blob) => decode(new Uint8Array(await file.arrayBuffer())) ?? "";
+
 export function readName(name: string): string {
   const codes = Array.from(name, (letter) => letter.codePointAt(0)!);
   const text = codes.every((code) => code < 256) ? decode(Uint8Array.from(codes)) : null;
   return (text ?? name).normalize("NFC");
 }
 
-async function unpack(zip: File): Promise<Map<string, Uint8Array<ArrayBuffer>>> {
-  const { unzip } = await loadPart(import("fflate"));
-  const data = new Uint8Array(await zip.arrayBuffer());
-  const isEntry = [0x50, 0x4b, 3, 4].every((byte, index) => data[index] === byte);
-  if (isEntry && data[6]! & 1) throw new UserError("這個 ZIP 有密碼。壓縮時不要設密碼，再試一次。");
-  const found = await new Promise<Record<string, Uint8Array>>((resolve, reject) =>
-    unzip(data, { filter: ({ name }) => !name.endsWith("/") }, (error, files) =>
-      error ? reject(error) : resolve(files),
-    ),
-  ).catch(() => {
-    throw new UserError("這個 ZIP 打不開，請重新壓縮一次。");
-  });
-  return new Map(
-    Object.entries(found)
-      .map(([name, bytes]) => [readName(name), bytes as Uint8Array<ArrayBuffer>] as const)
-      .filter(([path]) => !isHidden(path))
-      .sort(([a], [b]) => a.localeCompare(b, "zh-Hant-TW", { numeric: true })),
-  );
+async function unpack(zip: File, batch: Batch) {
+  const { readZip } = await loadPart(import("./zip"));
+  const entries = (await readZip(zip))
+    .map(({ name, read }) => ({ path: readName(name), read }))
+    .filter(({ path }) => !path.endsWith("/") && !isHidden(path))
+    .sort((a, b) => a.path.localeCompare(b.path, "zh-Hant-TW", { numeric: true }));
+  for (const { path, read } of entries) {
+    const type = TYPES[extension(path)];
+    if (type) batch.files.push(new File([await read()], baseName(path), { type }));
+    else if (isList(path)) batch.lists.push(await textOf(await read()));
+    else batch.skipped++;
+  }
 }
 
 export async function readBatch(given: File[]): Promise<Batch> {
@@ -81,14 +77,13 @@ export async function readBatch(given: File[]): Promise<Batch> {
     if (isZip(file)) {
       batch.zipped = true;
       batch.title ||= stem(file.name).trim();
-      for (const [path, bytes] of await unpack(file)) {
-        const type = TYPES[extension(path)];
-        if (type) batch.files.push(new File([bytes], baseName(path), { type }));
-        else if (isList(path)) batch.lists.push(decode(bytes) ?? "");
-        else batch.skipped++;
-      }
+      await unpack(file, batch).catch((error) => {
+        throw error instanceof UserError
+          ? error
+          : new UserError("這個 ZIP 打不開，請重新壓縮一次。");
+      });
     } else if (isList(file.name)) {
-      batch.lists.push(decode(new Uint8Array(await file.arrayBuffer())) ?? "");
+      batch.lists.push(await textOf(file));
     } else batch.files.push(file);
   }
   return batch;

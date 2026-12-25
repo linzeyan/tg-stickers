@@ -1,4 +1,5 @@
 import { drawFitted } from "./canvas";
+import { fullRect } from "./geometry";
 import { openVideo } from "./source-video";
 
 export async function playLoop(blob: Blob, canvas: HTMLCanvasElement, signal: AbortSignal) {
@@ -14,7 +15,7 @@ export async function playLoop(blob: Blob, canvas: HTMLCanvasElement, signal: Ab
         const wait = began + (index++ / source.fps) * 1000 - performance.now();
         if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
         if (signal.aborted) return;
-        drawFitted(canvas, frame, source);
+        drawFitted(canvas, frame, fullRect(source));
       }
       if (still) return;
       await new Promise(requestAnimationFrame);

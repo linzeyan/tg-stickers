@@ -1,9 +1,10 @@
-import { createCanvas, drawFitted } from "./canvas";
+import { drawFitted } from "./canvas";
 import {
   centeredRatio,
   fullRect,
   moveBy,
   outputSize,
+  rescale,
   resize,
   withSize,
   type Handle,
@@ -56,21 +57,8 @@ export function createEditor(host: Host) {
       void import("./play").then(({ playLoop }) => playLoop(blob, preview, signal)).catch(() => {});
       return;
     }
-    const scale = stageCanvas.width / item.width;
     const { crop } = item;
-    const cut = createCanvas(outputSize(crop, false));
-    cut.context.drawImage(
-      stageCanvas,
-      crop.x * scale,
-      crop.y * scale,
-      crop.width * scale,
-      crop.height * scale,
-      0,
-      0,
-      cut.canvas.width,
-      cut.canvas.height,
-    );
-    drawFitted(preview, cut.canvas, cut.canvas);
+    drawFitted(preview, stageCanvas, rescale(crop, item, stageCanvas), outputSize(crop, false));
   }
 
   function show() {

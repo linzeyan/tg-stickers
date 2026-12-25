@@ -44,11 +44,27 @@ export function drawCrop(image: CanvasImageSource, crop: Rect, size: Size, readb
   return out;
 }
 
-export function drawFitted(canvas: HTMLCanvasElement, image: CanvasImageSource, size: Size): void {
+export function drawFitted(
+  canvas: HTMLCanvasElement,
+  image: CanvasImageSource,
+  from: Rect,
+  size: Size = from,
+): void {
   const context = canvas.getContext("2d")!;
   const scale = canvas.width / Math.max(size.width, size.height);
   const width = size.width * scale;
   const height = size.height * scale;
+  context.imageSmoothingQuality = "high";
   context.clearRect(0, 0, canvas.width, canvas.height);
-  context.drawImage(image, canvas.width - width, (canvas.height - height) / 2, width, height);
+  context.drawImage(
+    image,
+    from.x,
+    from.y,
+    from.width,
+    from.height,
+    canvas.width - width,
+    (canvas.height - height) / 2,
+    width,
+    height,
+  );
 }

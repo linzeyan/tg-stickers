@@ -1,7 +1,7 @@
 import { createCanvas, drawCrop } from "./canvas";
 import { contentBounds, fullRect, rescale, type Rect, type Size } from "./geometry";
 import { MAX_SECONDS } from "./limits";
-import { loadPart, openSource, UserError } from "./source";
+import { loadPart, openSource, UserError, type Source } from "./source";
 
 export type Status = "loading" | "ready" | "working" | "done" | "failed";
 export type RatioMode = "free" | "square" | "original";
@@ -70,7 +70,7 @@ export function makePoster(frame: CanvasImageSource, size: Size): HTMLCanvasElem
   ).canvas;
 }
 
-export async function loadItem(item: Item): Promise<void> {
+export async function loadItem(item: Item, make: boolean): Promise<void> {
   try {
     const source = await openSource(item.file);
     try {
@@ -84,6 +84,7 @@ export async function loadItem(item: Item): Promise<void> {
       for await (const frame of source.frames([1e-4])) item.poster = makePoster(frame, source);
       if (!item.poster) throw new UserError("這個檔案裡沒有畫面。");
       item.status = "ready";
+      if (make && !item.animated) await convert(item, source);
     } finally {
       source.close();
     }
@@ -139,13 +140,13 @@ export function drawThumb(item: Item, canvas: HTMLCanvasElement, side: number): 
   );
 }
 
-export async function convert(item: Item): Promise<void> {
+export async function convert(item: Item, opened?: Source): Promise<void> {
   const making = (item.making = new AbortController());
   const { signal } = making;
   item.status = "working";
   item.error = "";
   try {
-    const source = await openSource(item.file);
+    const source = opened ?? (await openSource(item.file));
     try {
       if (item.animated) {
         const { encodeVideo } = await loadPart(import("./encode-video"));
@@ -165,7 +166,7 @@ export async function convert(item: Item): Promise<void> {
       }
       item.status = "done";
     } finally {
-      source.close();
+      if (!opened) source.close();
     }
   } catch (error) {
     if (signal.aborted) return;
