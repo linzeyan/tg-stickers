@@ -37,9 +37,20 @@ body {
 }
 
 body > header,
-main {
+main,
+body > footer {
   max-width: 68rem;
   margin-inline: auto;
+}
+
+body > footer {
+  margin-top: 2.5rem;
+}
+
+body > footer a {
+  display: inline-block;
+  padding-block: 0.625rem;
+  color: var(--ink-soft);
 }
 
 h1 {

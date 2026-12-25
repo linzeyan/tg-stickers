@@ -28,3 +28,9 @@ mise exec -- wrangler secret put BOT_TOKEN   # 貼上 BotFather 給的 token
 ```
 
 把 Worker 的網址寫進 `.env.production` 的 `VITE_API_URL`，網頁才會開啟建立貼圖包的功能。用自己的 bot 或網址時，改 `wrangler.jsonc` 的 `BOT_USERNAME`、`ALLOWED_ORIGIN` 和 `src/telegram.ts` 的 `BOT_URL`。
+
+## 贊助
+
+贊助完全自願，不會解鎖任何功能。除了 Ko-fi，也可以用 [USDT 或 BTC](https://linzeyan.github.io/zh-tw/support/)。
+
+<a href="https://ko-fi.com/C7A32D2NFU"><img height="36" src="https://storage.ko-fi.com/cdn/kofi6.png?v=6" alt="Buy Me a Coffee at ko-fi.com"></a>
