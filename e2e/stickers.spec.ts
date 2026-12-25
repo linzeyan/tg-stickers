@@ -143,6 +143,13 @@ test("choosing another part of a video changes what is encoded", async ({ page }
   expect(video).toMatchObject({ width: 512, height: 288 });
 });
 
+test("fb20261225b: a screen reader can tell the two trim sliders apart", async ({ page }) => {
+  await addFiles(page, "clip.webm");
+  await page.getByRole("button", { name: "裁切 clip.webm" }).click();
+  await expect(page.getByRole("slider", { name: /^從第 .+ 秒開始/ })).toHaveId("start");
+  await expect(page.getByRole("slider", { name: /^長度 .+ 秒/ })).toHaveId("length");
+});
+
 test("a broken file says so and does not hold up the rest", async ({ page }) => {
   await page.goto("/");
   await page.setInputFiles("#files", [

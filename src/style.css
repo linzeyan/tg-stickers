@@ -901,7 +901,8 @@ ol.guide-body {
   border-radius: 8px;
 }
 
-output {
+output,
+.clip span {
   font-variant-numeric: tabular-nums;
 }
 
