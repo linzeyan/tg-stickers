@@ -25,7 +25,9 @@ export interface Item extends Size {
   status: Status;
   error: string;
   result: Result | null;
+  making: AbortController | null;
   emoji: string;
+  pack: string;
 }
 
 const POSTER_SIDE = 480;
@@ -47,7 +49,9 @@ export const createItem = (file: File): Item => ({
   status: "loading",
   error: "",
   result: null,
-  emoji: "😀",
+  making: null,
+  emoji: "",
+  pack: "",
 });
 
 export const messageOf = (error: unknown) =>
@@ -97,9 +101,11 @@ export function setCrop(item: Item, crop: Rect, ratio: RatioMode): void {
 }
 
 export function invalidate(item: Item): void {
+  item.making?.abort();
   item.result = null;
   item.error = "";
-  if (item.status === "done" || (item.status === "failed" && item.poster)) item.status = "ready";
+  item.pack = "";
+  if (item.poster) item.status = "ready";
 }
 
 export function contentCrop(item: Item): Rect | null {
@@ -134,6 +140,8 @@ export function drawThumb(item: Item, canvas: HTMLCanvasElement, side: number): 
 }
 
 export async function convert(item: Item): Promise<void> {
+  const making = (item.making = new AbortController());
+  const { signal } = making;
   item.status = "working";
   item.error = "";
   try {
@@ -141,21 +149,26 @@ export async function convert(item: Item): Promise<void> {
     try {
       if (item.animated) {
         const { encodeVideo } = await loadPart(import("./encode-video"));
-        const { blob, fps, softened } = await encodeVideo(source, item);
+        const { blob, fps, softened } = await encodeVideo(source, item, signal);
+        signal.throwIfAborted();
         item.result = {
           blob,
           note: softened ? `為了壓到 256 KB，降到每秒 ${fps} 格並稍微柔化` : "",
         };
       } else {
         const { encodeStatic } = await loadPart(import("./encode-static"));
-        for await (const frame of source.frames([0]))
-          item.result = { blob: await encodeStatic(frame, item.crop), note: "" };
+        for await (const frame of source.frames([0])) {
+          const blob = await encodeStatic(frame, item.crop);
+          signal.throwIfAborted();
+          item.result = { blob, note: "" };
+        }
       }
       item.status = "done";
     } finally {
       source.close();
     }
   } catch (error) {
+    if (signal.aborted) return;
     item.status = "failed";
     item.error = messageOf(error);
   }

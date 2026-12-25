@@ -33,6 +33,7 @@ export const FAKE_SDK = `
     CloudStorage: {
       getKeys: (done) => done(null, Object.keys(store())),
       getItems: (keys, done) => done(null, store()),
+      removeItem: (key) => { const { [key]: _, ...rest } = store(); localStorage.setItem("cloud", JSON.stringify(rest)); },
       setItem: (key, value) => localStorage.setItem("cloud", JSON.stringify({ ...store(), [key]: value })),
     },
   } };`;

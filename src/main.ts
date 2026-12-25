@@ -1,5 +1,7 @@
+import { matchEmoji, readBatch } from "./batch";
 import { download } from "./download";
 import { createEditor } from "./editor";
+import { loadNames } from "./emoji";
 import { centeredRatio, fullRect, rescale } from "./geometry";
 import { API_URL, BOT_URL, inTelegram, loadTelegram } from "./telegram";
 import {
@@ -12,47 +14,50 @@ import {
   setCrop,
   type Item,
 } from "./item";
+import type { createPackDialog } from "./pack-dialog";
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 const drop = $("drop");
 const files = $<HTMLInputElement>("files");
-const work = $<HTMLFieldSetElement>("work");
+const zip = $<HTMLInputElement>("zip");
+const work = $("work");
 const sheet = $("sheet");
 const bar = $("bar");
 const status = $("status");
-const make = $<HTMLButtonElement>("make");
-const stop = $<HTMLButtonElement>("stop");
-const downloadButton = $<HTMLButtonElement>("download");
+const action = $<HTMLButtonElement>("action");
 
 const THUMB = 320;
+const PACK_TITLE = "我的貼圖";
 let items: Item[] = [];
 let tiles = new Map<number, HTMLElement>();
 let loading = Promise.resolve();
-let working = false;
-let stopping = false;
+let opening = 0;
+let pumping = false;
 let message = "";
-let openPack: ((done: Item[]) => Promise<void>) | null = null;
+let packTitle = PACK_TITLE;
+let pack: ReturnType<typeof createPackDialog> | null = null;
 let connection = inTelegram ? "正在連接 Telegram" : "";
 
 const editable = () => items.filter((item) => item.poster);
-const pending = () => items.filter((item) => item.status === "ready");
-const finished = () => items.filter((item) => item.result);
+const usable = () => items.filter((item) => item.status !== "failed" && !item.pack);
 
 function createTile(item: Item): HTMLElement {
   const tile = document.createElement("li");
   tile.innerHTML = `
-    <button type="button" class="sticker"><span class="paper"><canvas></canvas><span class="peel"></span></span></button>
-    <p class="name"></p>
-    <p class="state"></p>
+    <button type="button" class="sticker"><span class="paper"><canvas></canvas><span class="peel"></span></span
+      ><svg class="icon crop" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3v14h14M3 7h14v14" /></svg></button>
     <button type="button" class="icon-button remove">
       <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
-    </button>`;
+    </button>
+    <p class="name"></p>
+    <p class="state"></p>`;
   tile.querySelector(".name")!.textContent = item.file.name;
   tile.querySelector(".sticker")!.setAttribute("aria-label", `裁切 ${item.file.name}`);
   tile.querySelector(".remove")!.setAttribute("aria-label", `移除 ${item.file.name}`);
   tile.querySelector(".sticker")!.addEventListener("click", () => editor.open(item));
   tile.querySelector(".remove")!.addEventListener("click", () => {
+    item.making?.abort();
     items = items.filter((other) => other !== item);
     tiles.delete(item.id);
     tile.remove();
@@ -66,50 +71,74 @@ function describe(item: Item): string {
   if (item.status === "loading") return "讀取中";
   if (item.status === "failed") return item.error;
   if (item.status === "working") return "製作中";
-  if (item.result) {
-    const size = `完成，${Math.ceil(item.result.blob.size / 1000)} KB`;
-    return item.result.note ? `${size}。${item.result.note}` : size;
-  }
-  const kind = item.animated ? "動態" : "靜態";
-  if (item.duration > item.length + 0.05) return `${kind}，取其中 ${item.length.toFixed(1)} 秒`;
-  return kind;
+  if (item.pack) return "已放進貼圖包";
+  const parts = [item.result?.note];
+  if (item.animated) parts.push(`動態 ${item.length.toFixed(1)} 秒`);
+  return [item.emoji, parts.filter(Boolean).join("，")].filter(Boolean).join(" ");
 }
 
 function paint(item: Item) {
   const tile = tiles.get(item.id);
   if (!tile) return;
   tile.dataset.status = item.status;
+  tile.classList.toggle("packed", item.pack !== "");
   tile.querySelector(".state")!.textContent = describe(item);
   tile.querySelector<HTMLButtonElement>(".sticker")!.disabled = !item.poster;
   drawThumb(item, tile.querySelector("canvas")!, THUMB);
 }
 
+function actionText(count: number): string {
+  if (!inTelegram) return `下載 ${count} 張`;
+  if (count === 0) return "再做一包";
+  const aim = pack?.aim();
+  return aim ? `加進「${aim.title}」（${count} 張）` : `放進貼圖包（${count} 張）`;
+}
+
 function render() {
   const any = items.length > 0;
   document.body.classList.toggle("has-items", any);
-  work.hidden = bar.hidden = !any;
-  work.disabled = working;
-  files.disabled = working;
-  const todo = pending().length;
-  const done = finished().length;
-  const busy = items.some((item) => item.status === "loading");
-  make.hidden = working || (todo === 0 && done > 0);
-  make.disabled = todo === 0 || busy;
-  make.textContent = `製作 ${todo} 張貼圖`;
-  downloadButton.hidden = working || done === 0;
-  downloadButton.disabled = connection !== "";
-  downloadButton.textContent = inTelegram ? `放進貼圖包（${done} 張）` : `下載 ${done} 張`;
-  downloadButton.className = todo === 0 ? "primary" : "secondary";
-  stop.hidden = !working;
-  stop.disabled = stopping;
-  if (working) return;
+  work.hidden = !any;
+  bar.hidden = !any && !opening && !message;
+  $("drop-title").textContent = any ? "再加檔案" : "選擇圖片或影片";
+  $("zip-title").textContent = any ? "ZIP" : "上傳 ZIP";
+  const wanted = usable();
+  const ready = wanted.filter((item) => item.result).length;
+  const reading = opening > 0 || items.some((item) => item.status === "loading");
+  const making = ready < wanted.length;
+  const packed = items.filter((item) => item.pack).length;
+  action.hidden = wanted.length === 0 && packed === 0;
+  action.disabled = reading || making || connection !== "";
+  action.textContent = actionText(wanted.length);
   const failed = items.filter((item) => item.status === "failed").length;
-  status.textContent =
-    message ||
-    (todo === 0 && done > 0 && connection) ||
-    (busy
+  status.textContent = opening
+    ? "正在打開檔案"
+    : reading
       ? "正在讀取檔案"
-      : [`共 ${items.length} 個檔案`, failed && `${failed} 個做不出來`].filter(Boolean).join("，"));
+      : making
+        ? `正在製作第 ${ready + 1} 張，共 ${wanted.length} 張`
+        : message ||
+          (any && connection) ||
+          (packed && !wanted.length
+            ? "都放進貼圖包了。"
+            : [failed && `${failed} 個做不出來。`, ready && "做好了。點圖片可以裁切。"]
+                .filter(Boolean)
+                .join(""));
+}
+
+async function pump() {
+  if (pumping) return;
+  pumping = true;
+  for (;;) {
+    const item = !editor.isOpen() && items.find(({ status }) => status === "ready");
+    if (!item) break;
+    const done = convert(item);
+    paint(item);
+    render();
+    await done;
+    paint(item);
+  }
+  pumping = false;
+  render();
 }
 
 function changed(item: Item) {
@@ -118,24 +147,75 @@ function changed(item: Item) {
   render();
 }
 
-function add(list: Iterable<File>) {
-  if (working) return;
-  message = "";
-  for (const file of list) {
-    const item = createItem(file);
-    const tile = createTile(item);
-    items.push(item);
-    tiles.set(item.id, tile);
-    sheet.append(tile);
+function addItem(file: File): Item {
+  const item = createItem(file);
+  const tile = createTile(item);
+  items.push(item);
+  tiles.set(item.id, tile);
+  sheet.append(tile);
+  paint(item);
+  loading = loading.then(async () => {
+    if (!tiles.has(item.id)) return;
+    await loadItem(item);
     paint(item);
-    loading = loading.then(async () => {
-      if (!tiles.has(item.id)) return;
-      await loadItem(item);
-      paint(item);
-      render();
-    });
-  }
+    render();
+    void pump();
+  });
+  return item;
+}
+
+async function add(list: Iterable<File>) {
+  const given = [...list];
+  if (!given.length) return;
+  message = "";
+  opening++;
   render();
+  try {
+    const batch = await readBatch(given);
+    if (batch.title && packTitle === PACK_TITLE) packTitle = batch.title;
+    const added = batch.files.map(addItem);
+    render();
+    const guided = batch.zipped || batch.lists.length > 0;
+    const names = await loadNames().catch((error) => {
+      if (guided) throw error;
+      return new Map<string, string>();
+    });
+    const { emojis, unknown } = matchEmoji(batch, names);
+    for (const [index, item] of added.entries()) {
+      item.emoji ||= emojis[index] ?? "";
+      paint(item);
+    }
+    const matched = added.filter((item) => item.emoji).length;
+    message = [
+      batch.zipped && !added.length && "這個 ZIP 裡沒有圖片或影片。",
+      guided && added.length && matched === added.length && `${matched} 張都配好 emoji 了。`,
+      guided &&
+        matched < added.length &&
+        `${matched} 張配好 emoji，另外 ${added.length - matched} 張先用 😀。`,
+      unknown.length &&
+        `清單有 ${unknown.length} 行對不上：${unknown.slice(0, 2).join("、")}${unknown.length > 2 ? "…" : ""}。`,
+      batch.skipped && added.length && `略過 ${batch.skipped} 個不是圖片或影片的檔案。`,
+    ]
+      .filter(Boolean)
+      .join("");
+  } catch (error) {
+    message = messageOf(error);
+  }
+  opening--;
+  render();
+}
+
+function clear() {
+  for (const item of items) item.making?.abort();
+  items = [];
+  tiles = new Map();
+  sheet.replaceChildren();
+  message = "";
+  packTitle = PACK_TITLE;
+  pack?.forgetAim();
+  render();
+  scrollTo(0, 0);
+  files.focus();
 }
 
 const editor = createEditor({
@@ -150,6 +230,7 @@ const editor = createEditor({
     message = `已套用到 ${editable().length} 張`;
     render();
   },
+  closed: () => void pump(),
 });
 
 work.addEventListener("click", (event) => {
@@ -174,35 +255,11 @@ work.addEventListener("click", (event) => {
         ? `去掉了 ${trimmed} 張的透明邊`
         : "這批圖片沒有透明邊可以去掉";
   render();
+  void pump();
 });
 
-make.addEventListener("click", async () => {
-  const queue = pending();
-  working = true;
-  stopping = false;
-  message = "";
-  render();
-  stop.focus();
-  for (const [index, item] of queue.entries()) {
-    if (stopping) break;
-    status.textContent = `正在製作第 ${index + 1} 張，共 ${queue.length} 張`;
-    const done = convert(item);
-    paint(item);
-    await done;
-    paint(item);
-  }
-  working = false;
-  render();
-  (downloadButton.hidden ? make : downloadButton).focus();
-});
-
-stop.addEventListener("click", () => {
-  stopping = true;
-  render();
-});
-
-downloadButton.addEventListener("click", () => {
-  if (openPack) return void openPack(finished());
+action.addEventListener("click", () => {
+  if (inTelegram) return usable().length ? pack!.show() : clear();
   download(items).catch((error) => {
     message = messageOf(error);
     render();
@@ -210,20 +267,18 @@ downloadButton.addEventListener("click", () => {
   $<HTMLDetailsElement>("guide").open = true;
 });
 
-$("clear").addEventListener("click", () => {
-  items = [];
-  tiles = new Map();
-  sheet.replaceChildren();
-  message = "";
-  render();
-  files.focus();
-});
+$("clear").addEventListener("click", clear);
 
-files.addEventListener("change", () => {
-  add([...(files.files ?? [])]);
-  files.value = "";
+for (const input of [files, zip]) {
+  input.addEventListener("change", () => {
+    void add([...(input.files ?? [])]);
+    input.value = "";
+  });
+}
+files.addEventListener("cancel", () => {
+  if (!items.length) pack?.forgetAim();
 });
-addEventListener("paste", (event) => add(event.clipboardData?.files ?? []));
+addEventListener("paste", (event) => void add(event.clipboardData?.files ?? []));
 addEventListener("dragover", (event) => {
   event.preventDefault();
   drop.classList.add("over");
@@ -234,7 +289,7 @@ addEventListener("dragleave", (event) => {
 addEventListener("drop", (event) => {
   event.preventDefault();
   drop.classList.remove("over");
-  add(event.dataTransfer?.files ?? []);
+  void add(event.dataTransfer?.files ?? []);
 });
 
 $("bot-hint").hidden = API_URL === "" || inTelegram;
@@ -248,7 +303,16 @@ if (inTelegram) {
       loadTelegram(),
       import("./pack-dialog"),
     ]);
-    openPack = createPackDialog(app).open;
+    pack = createPackDialog(app, {
+      waiting: usable,
+      title: () => packTitle,
+      pick: () => files.click(),
+      clear,
+      changed() {
+        items.forEach(paint);
+        render();
+      },
+    });
     connection = "";
   } catch {
     connection = "連不上 Telegram。關掉後從聊天室重新打開。";

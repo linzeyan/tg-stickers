@@ -34,6 +34,7 @@ interface Host {
   items(): Item[];
   changed(item: Item): void;
   applyToAll(from: Item): void;
+  closed(): void;
 }
 
 export function createEditor(host: Host) {
@@ -247,9 +248,13 @@ export function createEditor(host: Host) {
   $("apply-all").addEventListener("click", () => host.applyToAll(item));
   $("finish").addEventListener("click", () => dialog.close());
   $("editor-close").addEventListener("click", () => dialog.close());
-  dialog.addEventListener("close", release);
+  dialog.addEventListener("close", () => {
+    release();
+    host.closed();
+  });
 
   return {
+    isOpen: () => dialog.open,
     open(target: Item) {
       dialog.showModal();
       void load(target);

@@ -23,39 +23,87 @@
     </header>
 
     <main>
-      <label id="drop" class="drop">
-        <input id="files" type="file" accept="image/*,video/*" multiple />
-        <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-        <span class="drop-title">選擇檔案</span>
-        <span class="drop-hint"
-          ><span>也可以拖進來或貼上。</span><span>圖片會做成靜態貼圖，</span
-          ><span>GIF 和影片會做成動態貼圖。</span></span
-        >
-      </label>
-
-      <fieldset id="work" hidden>
-        <legend class="visually-hidden">這批貼圖</legend>
-        <div class="tools">
-          <span id="crop-all">全部裁成</span>
-          <div class="tool-group" role="group" aria-labelledby="crop-all">
-            <button type="button" data-crop="full">完整畫面</button>
-            <button type="button" data-crop="square">正方形</button>
-            <button type="button" data-crop="content">去掉透明邊</button>
-          </div>
-          <button type="button" id="clear" class="quiet">全部清掉</button>
-        </div>
-        <ul id="sheet" class="sheet"></ul>
-      </fieldset>
-
       <p id="bot-hint" class="bot-hint" hidden>
-        在 Telegram 打開
-        <a id="bot-link" target="_blank" rel="noopener">@tsk_skbot</a
-        >，做好就能直接放進貼圖包，不用下載。
+        <span>用 Telegram 做，做好直接變成貼圖包，不用下載再上傳。</span>
+        <a id="bot-link" class="primary" target="_blank" rel="noopener">打開 @tsk_skbot</a>
       </p>
 
+      <div class="intake">
+        <label id="drop" class="drop">
+          <input id="files" type="file" accept="image/*,video/*" multiple />
+          <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+          <span id="drop-title" class="drop-title">選擇圖片或影片</span>
+          <span class="drop-hint"
+            ><span>可以一次選很多個。</span><span>圖片做成靜態貼圖，</span
+            ><span>GIF 和影片做成動態貼圖。</span></span
+          >
+        </label>
+        <label class="zip">
+          <input id="zip" type="file" accept=".zip,application/zip" />
+          <span id="zip-title">上傳 ZIP</span>
+        </label>
+        <button type="button" id="clear" class="quiet">全部清掉</button>
+      </div>
+
+      <section id="packs" class="packs" aria-labelledby="packs-heading" hidden>
+        <h2 id="packs-heading">你的貼圖包</h2>
+        <ul id="pack-list"></ul>
+      </section>
+
+      <section id="work" aria-label="這批貼圖" hidden>
+        <div class="tools" role="group" aria-labelledby="crop-all">
+          <span id="crop-all">全部裁成</span>
+          <button type="button" data-crop="full">完整畫面</button>
+          <button type="button" data-crop="square">正方形</button>
+          <button type="button" data-crop="content">去透明邊</button>
+        </div>
+        <ul id="sheet" class="sheet"></ul>
+      </section>
+
+      <details id="zip-rules" class="guide">
+        <summary>ZIP 怎麼準備，emoji 怎麼自動配</summary>
+        <div class="guide-body">
+          <p>把圖片、GIF 和影片壓成一個 ZIP。貼圖照檔名排順序，ZIP 的檔名會先當成貼圖包的名稱。</p>
+          <h3>emoji 有三種寫法，可以混著用</h3>
+          <dl>
+            <dt>檔名裡放 emoji</dt>
+            <dd>
+              <code>😂.png</code> <code>🐱 2.gif</code>
+              <span>最簡單。同一個 emoji 用很多次時，後面加數字。</span>
+            </dd>
+            <dt>檔名寫 emoji 的名稱</dt>
+            <dd>
+              <code>joy.png</code> <code>cat-2.gif</code> <code>生氣.png</code>
+              <span
+                >英文名稱在<a
+                  href="https://github.com/ikatyang/emoji-cheat-sheet"
+                  target="_blank"
+                  rel="noopener"
+                  >這份對照表</a
+                >，例如 <code>:joy:</code> 就寫 joy。</span
+              >
+            </dd>
+            <dt>附一份清單</dt>
+            <dd>
+              <pre>
+IMG_001.jpg 😂
+IMG_002.gif cat</pre>
+              <span
+                >存成 .txt 或 .csv 放進同一個
+                ZIP，一行寫一個檔案。清單和檔名不一樣時，照清單。</span
+              >
+            </dd>
+          </dl>
+          <p>沒配到的先用 😀，放進貼圖包之前都可以改。直接選圖片時，檔名的規則一樣有效。</p>
+          <p>一個貼圖包最多 120 張，多的可以接著放進下一包。有密碼的 ZIP 打不開。</p>
+        </div>
+      </details>
+
       <details id="guide" class="guide">
-        <summary>怎麼放進 Telegram</summary>
-        <ol>
+        <summary>下載之後怎麼放進 Telegram</summary>
+        <ol class="guide-body">
           <li>
             打開
             <a href="https://t.me/stickers" target="_blank" rel="noopener">@Stickers</a>。靜態貼圖傳
@@ -73,9 +121,7 @@
 
     <div id="bar" class="bar" hidden>
       <p id="status" role="status"></p>
-      <button type="button" id="stop" class="secondary" hidden>停止</button>
-      <button type="button" id="download" class="secondary" hidden></button>
-      <button type="button" id="make" class="primary"></button>
+      <button type="button" id="action" class="primary"></button>
     </div>
 
     <dialog id="editor" class="editor" aria-labelledby="editor-name">
@@ -107,16 +153,11 @@
         </div>
         <div class="controls">
           <fieldset class="segmented">
-            <legend>比例</legend>
+            <legend class="visually-hidden">比例</legend>
             <label><input type="radio" name="ratio" value="free" /><span>自由</span></label>
             <label><input type="radio" name="ratio" value="square" /><span>正方形</span></label>
             <label><input type="radio" name="ratio" value="original" /><span>原比例</span></label>
           </fieldset>
-          <div class="size">
-            <label>寬 <input id="crop-width" type="number" inputmode="numeric" min="1" /></label>
-            <label>高 <input id="crop-height" type="number" inputmode="numeric" min="1" /></label>
-            <p>貼圖大小 <output id="output-size"></output></p>
-          </div>
           <div id="clip" class="clip">
             <label
               >從第 <output id="start-value"></output> 秒開始<input
@@ -137,6 +178,11 @@
             <span class="bubble">在聊天室裡的樣子</span>
             <canvas id="preview" width="320" height="320"></canvas>
           </div>
+          <details class="size">
+            <summary>輸入寬高 <output id="output-size"></output></summary>
+            <label>寬 <input id="crop-width" type="number" inputmode="numeric" min="1" /></label>
+            <label>高 <input id="crop-height" type="number" inputmode="numeric" min="1" /></label>
+          </details>
           <button type="button" id="apply-all" class="secondary">套用這個裁切到全部</button>
         </div>
       </div>
@@ -149,7 +195,7 @@
     </dialog>
     <dialog id="pack" class="editor pack" aria-labelledby="pack-heading">
       <header>
-        <h2 id="pack-heading">放進貼圖包</h2>
+        <h2 id="pack-heading" tabindex="-1" autofocus>放進貼圖包</h2>
         <button type="button" id="pack-close" class="icon-button" aria-label="關閉">
           <svg class="icon" viewBox="0 0 24 24" aria-hidden="true">
             <path d="M6 6l12 12M18 6L6 18" />
@@ -164,29 +210,35 @@
           </label>
           <label id="pack-title-row" class="field">
             貼圖包名稱
-            <input id="pack-title" maxlength="64" autocomplete="off" />
+            <input id="pack-title" maxlength="64" autocomplete="off" enterkeyhint="done" />
           </label>
-          <h3 id="pack-emoji-heading">每張配一個 emoji</h3>
-          <p>
-            點 emoji 會配給框起來的那張，再跳到下一張。聊天時打這個 emoji，Telegram
-            就會建議這張貼圖。
-          </p>
+          <h3 id="pack-emoji-heading">點貼圖可以換 emoji</h3>
+          <p>聊天時打這個 emoji，Telegram 就會建議這張貼圖。</p>
           <div
             id="pack-stickers"
             class="pack-stickers"
             role="group"
             aria-labelledby="pack-emoji-heading"
           ></div>
-          <div id="pack-palette" class="palette" role="group" aria-label="常用 emoji"></div>
-          <div class="pack-tools">
-            <label>其他 <input id="pack-emoji" autocomplete="off" size="4" /></label>
-            <button type="button" id="pack-same" class="secondary">全部用同一個</button>
-          </div>
         </fieldset>
       </form>
-      <footer>
+      <div id="pack-finish" class="pack-body pack-finish" hidden>
+        <div id="pack-fan" class="fan" aria-hidden="true"></div>
+        <h3 id="pack-finish-title"></h3>
+        <p id="pack-finish-text"></p>
+      </div>
+      <div id="pack-picker" class="picker" role="group" aria-label="選 emoji" hidden>
+        <div id="pack-palette" class="palette" role="group" aria-label="常用 emoji"></div>
+        <div class="pack-tools">
+          <label>其他 <input id="pack-emoji" autocomplete="off" size="4" /></label>
+          <button type="button" id="pack-same" class="secondary">全部用這個</button>
+          <button type="button" id="pack-picked" class="primary">選好了</button>
+        </div>
+      </div>
+      <footer id="pack-footer">
         <p id="pack-status" role="status"></p>
         <button type="submit" id="pack-submit" form="pack-form" class="primary"></button>
+        <button type="button" id="pack-again" class="secondary" hidden></button>
         <button type="button" id="pack-open" class="primary" hidden>在 Telegram 打開</button>
       </footer>
     </dialog>

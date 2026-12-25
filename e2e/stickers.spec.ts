@@ -1,6 +1,7 @@
 import { readFile } from "node:fs/promises";
 import { expect, test, type Page } from "@playwright/test";
 import { unzipSync } from "fflate";
+import { macZip } from "./mac-zip";
 import { ALL_FORMATS, BufferSource, EncodedPacketSink, Input } from "mediabunny";
 
 const fixture = (name: string) => `e2e/fixtures/${name}`;
@@ -8,11 +9,10 @@ const fixture = (name: string) => `e2e/fixtures/${name}`;
 async function addFiles(page: Page, ...names: string[]) {
   await page.goto("/");
   await page.setInputFiles("#files", names.map(fixture));
-  await expect(page.locator('#sheet li[data-status="ready"]')).toHaveCount(names.length);
+  await expect(page.locator("#sheet .sticker:enabled")).toHaveCount(names.length);
 }
 
-async function makeAll(page: Page, count: number) {
-  await page.getByRole("button", { name: /^製作 \d+ 張貼圖$/ }).click();
+async function takeAll(page: Page, count: number) {
   await expect(page.locator('#sheet li[data-status="done"]')).toHaveCount(count, {
     timeout: 30_000,
   });
@@ -59,7 +59,7 @@ const inspectImage = (page: Page, bytes: Uint8Array) =>
 test("a mixed batch comes out as one ZIP that meets Telegram's rules", async ({ page }) => {
   await addFiles(page, "badge.png", "photo.jpg", "ball.gif", "clip.webm");
   await page.getByRole("button", { name: "正方形" }).click();
-  const { name, bytes } = await makeAll(page, 4);
+  const { name, bytes } = await takeAll(page, 4);
   expect(name).toBe("telegram-stickers.zip");
   const files = Object.entries(unzipSync(bytes));
   expect(files.map(([file]) => file.replace(/\.(png|webp)$/, ".img"))).toEqual([
@@ -86,21 +86,22 @@ test("a mixed batch comes out as one ZIP that meets Telegram's rules", async ({ 
 test("the crop typed in the editor is the crop in the file", async ({ page }) => {
   await addFiles(page, "photo.jpg");
   await page.getByRole("button", { name: "裁切 photo.jpg" }).click();
+  await page.getByText("輸入寬高").click();
   await page.getByLabel("寬").fill("600");
   await page.getByLabel("高").fill("300");
   await page.getByLabel("高").press("Tab");
   await expect(page.locator("#output-size")).toHaveText("512 × 256");
   await page.getByRole("button", { name: "完成" }).click();
-  const { name, bytes } = await makeAll(page, 1);
+  const { name, bytes } = await takeAll(page, 1);
   expect(name).toMatch(/^photo\.(webp|png)$/);
   expect(await inspectImage(page, bytes)).toMatchObject({ width: 512, height: 256 });
 });
 
-test("dragging a corner resizes the crop, and a finished sticker has to be made again", async ({
+test("dragging a corner resizes the crop, and finished stickers are made again", async ({
   page,
 }) => {
   await addFiles(page, "photo.jpg", "badge.png");
-  await makeAll(page, 2);
+  const before = unzipSync((await takeAll(page, 2)).bytes);
   await page.getByRole("button", { name: "裁切 photo.jpg" }).click();
   const box = (await page.locator("#frame").boundingBox())!;
   await page.mouse.move(box.x + box.width - 5, box.y + box.height - 5);
@@ -115,12 +116,13 @@ test("dragging a corner resizes the crop, and a finished sticker has to be made 
   await page.getByRole("button", { name: "下一張" }).click();
   expect(Number(await page.getByLabel("寬").inputValue())).toBeLessThan(500);
   await page.getByRole("button", { name: "完成" }).click();
-  await expect(page.getByRole("button", { name: "製作 2 張貼圖" })).toBeVisible();
+  const after = unzipSync((await takeAll(page, 2)).bytes);
+  for (const name of Object.keys(before)) expect(after[name]).not.toEqual(before[name]);
 });
 
 test("removing transparent edges only touches images that have them", async ({ page }) => {
   await addFiles(page, "badge.png", "photo.jpg");
-  await page.getByRole("button", { name: "去掉透明邊" }).click();
+  await page.getByRole("button", { name: "去透明邊" }).click();
   await expect(page.getByRole("status")).toHaveText("去掉了 1 張的透明邊");
   await page.getByRole("button", { name: "裁切 badge.png" }).click();
   const width = Number(await page.getByLabel("寬").inputValue());
@@ -135,7 +137,7 @@ test("choosing another part of a video changes what is encoded", async ({ page }
   await page.locator("#start").fill("3");
   await expect(page.locator("#start-value")).toHaveText("3.0");
   await page.getByRole("button", { name: "完成" }).click();
-  const { bytes } = await makeAll(page, 1);
+  const { bytes } = await takeAll(page, 1);
   const video = await inspectVideo(bytes);
   expect(video.duration).toBeCloseTo(1.5, 1);
   expect(video).toMatchObject({ width: 512, height: 288 });
@@ -150,12 +152,49 @@ test("a broken file says so and does not hold up the rest", async ({ page }) => 
   ]);
   await expect(page.locator('#sheet li[data-status="failed"]')).toHaveCount(2);
   await expect(page.getByText("這個影片檔案打不開。")).toBeVisible();
-  await makeAll(page, 1);
+  await takeAll(page, 1);
 });
 
 test("fb20261223b: a lost connection is not blamed on the file", async ({ page }) => {
   await page.route(/encode-video/, (route) => route.abort());
   await addFiles(page, "ball.gif");
-  await page.getByRole("button", { name: "製作 1 張貼圖" }).click();
   await expect(page.locator(".state")).toHaveText("網頁沒有載入完。檢查網路，重新整理後再試一次。");
+});
+
+test("cropping while a sticker is being made never keeps the old shape", async ({ page }) => {
+  await addFiles(page, "clip.webm");
+  await expect(page.locator('#sheet li[data-status="working"]')).toHaveCount(1);
+  await page.getByRole("button", { name: "正方形" }).click();
+  const { bytes } = await takeAll(page, 1);
+  expect(await inspectVideo(bytes)).toMatchObject({ width: 512, height: 512 });
+});
+
+test("a ZIP is unpacked, and what cannot be used is reported", async ({ page }) => {
+  await page.goto("/");
+  const photo = new Uint8Array(await readFile(fixture("photo.jpg")));
+  await page.setInputFiles("#zip", {
+    name: "一批.zip",
+    mimeType: "application/zip",
+    buffer: macZip({
+      "一批/photo 10.jpg": photo,
+      "一批/photo 9.jpg": photo,
+      "一批/說明.pdf": new Uint8Array(4),
+      "__MACOSX/一批/._photo 9.jpg": new Uint8Array(4),
+      "一批/.DS_Store": new Uint8Array(4),
+    }),
+  });
+  const { bytes } = await takeAll(page, 2);
+  const names = Object.keys(unzipSync(bytes)).map((name) => name.replace(/\.\w+$/, ""));
+  expect(names).toEqual(["1-photo 9", "2-photo 10"]);
+  await expect(page.getByRole("status")).toContainText("略過 1 個不是圖片或影片的檔案");
+
+  const zip = { mimeType: "application/zip", name: "壞掉.zip" };
+  await page.setInputFiles("#zip", { ...zip, buffer: Buffer.from("PK nope") });
+  await expect(page.getByRole("status")).toHaveText("這個 ZIP 打不開，請重新壓縮一次。");
+  await page.setInputFiles("#zip", {
+    ...zip,
+    buffer: macZip({ "a.jpg": photo }, { locked: true }),
+  });
+  await expect(page.getByRole("status")).toContainText("這個 ZIP 有密碼");
+  await expect(page.locator("#sheet li")).toHaveCount(2);
 });

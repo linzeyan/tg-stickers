@@ -34,7 +34,7 @@ export interface VideoResult {
   softened: boolean;
 }
 
-async function encodeOnce(source: Source, clip: Clip, rung: Rung) {
+async function encodeOnce(source: Source, clip: Clip, rung: Rung, signal?: AbortSignal) {
   const fps = Math.min(MAX_FPS, rung.fps, source.fps);
   const count = Math.max(1, Math.floor(Math.min(clip.length, MAX_SECONDS) * fps + 1e-6));
   const size = outputSize(clip.crop, true);
@@ -60,6 +60,10 @@ async function encodeOnce(source: Source, clip: Clip, rung: Rung) {
   for await (const frame of source.frames(
     Array.from({ length: count }, (_, i) => clip.start + i / fps + 1e-4),
   )) {
+    if (signal?.aborted) {
+      await output.cancel();
+      signal.throwIfAborted();
+    }
     const first = soft ?? out;
     first.context.clearRect(0, 0, first.canvas.width, first.canvas.height);
     first.context.drawImage(
@@ -83,9 +87,13 @@ async function encodeOnce(source: Source, clip: Clip, rung: Rung) {
   return { blob: new Blob([output.target.buffer!], { type: "video/webm" }), fps };
 }
 
-export async function encodeVideo(source: Source, clip: Clip): Promise<VideoResult> {
+export async function encodeVideo(
+  source: Source,
+  clip: Clip,
+  signal?: AbortSignal,
+): Promise<VideoResult> {
   for (const rung of LADDER) {
-    const { blob, fps } = await encodeOnce(source, clip, rung);
+    const { blob, fps } = await encodeOnce(source, clip, rung, signal);
     if (blob.size <= MAX_VIDEO_BYTES)
       return { blob, fps: Math.round(fps), softened: rung.detail < 1 };
   }

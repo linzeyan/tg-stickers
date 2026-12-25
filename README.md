@@ -2,14 +2,15 @@
 
 把圖片、GIF 和影片做成 Telegram 貼圖的網頁。轉檔都在你的裝置上進行，網頁不會上傳檔案。
 
-- 一次放很多個檔案，一起轉檔，打包成 ZIP 下載。
+- 一次選很多個檔案，或上傳一個 ZIP，選完就自動轉檔。
+- 檔名寫 emoji（`😂.png`）或 emoji 的名稱（`joy.png`、`生氣.png`），或在 ZIP 裡附一份清單，貼圖就會自動配好 emoji。
 - 每張都能裁切：拖曳、輸入寬高，或鎖定正方形。也能把同一個裁切套用到全部，或一次去掉透明邊。
 - 圖片做成靜態貼圖（WebP）；GIF 和影片做成動態貼圖（WebM），可以選要哪 3 秒。
 - 尺寸、秒數、檔案大小自動符合 Telegram 的規定，透明背景會保留。
 
-下載後把檔案傳給 [@Stickers](https://t.me/stickers) 就能建立貼圖包，步驟寫在網頁下方。
+在 Telegram 打開 [@tsk_skbot](https://t.me/tsk_skbot) 用同一個頁面，做好就能直接放進貼圖包，之後也能再加。這時做好的貼圖會經過一支 Cloudflare Worker 傳給 Telegram，Worker 不保存檔案。
 
-在 Telegram 打開 [@tsk_skbot](https://t.me/tsk_skbot) 用同一個頁面，做好就能直接放進貼圖包，不用下載。這時做好的貼圖會經過一支 Cloudflare Worker 傳給 Telegram，Worker 不保存檔案。
+不用 bot 也可以：下載做好的檔案，傳給 [@Stickers](https://t.me/stickers) 建立貼圖包，步驟寫在網頁下方。
 
 ## 開發
 
